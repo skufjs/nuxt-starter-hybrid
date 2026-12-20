@@ -1,0 +1,53 @@
+services:
+  # Node-контейнер с собранным Nitro-сервером (локальная проверка production)
+  nuxt-node-hybrid:
+    build:
+      context: .
+      dockerfile: docker/node.Dockerfile
+      target: production
+    image: nuxt-node-hybrid:latest
+    pull_policy: never
+    container_name: nuxt-node-hybrid
+    restart: unless-stopped
+    # Hybrid читает runtime-config на сервере при запросе — прокидываем .env.production
+    env_file:
+      - .env.production
+    environment:
+      - NODE_ENV=production
+      - NITRO_HOST=0.0.0.0
+      - NITRO_PORT=3000
+    networks:
+      - nuxt-hybrid-network
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://localhost:3000/ > /dev/null 2>&1 || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # Nginx reverse-proxy перед Node-контейнером (публикует порт наружу локально)
+  nuxt-nginx-hybrid:
+    build:
+      context: .
+      dockerfile: docker/nginx.Dockerfile
+      target: production
+    image: nuxt-nginx-hybrid:latest
+    pull_policy: never
+    container_name: nuxt-nginx-hybrid
+    restart: unless-stopped
+    depends_on:
+      - nuxt-node-hybrid
+    ports:
+      - "${NGINX_PORT:-8060}:80"
+    networks:
+      - nuxt-hybrid-network
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://localhost/ > /dev/null 2>&1 || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  nuxt-hybrid-network:
+    driver: bridge
