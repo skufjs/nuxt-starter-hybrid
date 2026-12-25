@@ -1,6 +1,6 @@
 # Инструкция по работе с Nuxt Boilerplate — Hybrid Rendering
 
-Этот boilerplate предназначен для развёртывания Nuxt 3 в режиме **Hybrid Rendering** (per-route рендеринг через `routeRules`) в Docker с архитектурой **Nuxt dev-server (Node.js 24) для разработки + Node/Nitro-сервер за Nginx reverse-proxy для production**.
+Этот boilerplate предназначен для развёртывания Nuxt 4 в режиме **Hybrid Rendering** (per-route рендеринг через `routeRules`) в Docker с архитектурой **Nuxt dev-server (Node.js 24) для разработки + Node/Nitro-сервер за Nginx reverse-proxy для production**.
 
 ---
 
@@ -23,50 +23,25 @@
 
 ## Режим Hybrid: суть и для каких приложений подходит
 
-**Hybrid Rendering** — режим рендеринга задаётся **для каждого маршрута отдельно** через `routeRules`. Можно одновременно иметь SSG-главную, ISR-блог, SPA-админку и SSR-каталог в одном проекте.
+**Hybrid Rendering** — режим рендеринга задаётся **для каждого маршрута отдельно** через `routeRules`. Можно одновременно иметь SSG-главную, блог с кешем, SPA-админку и SSR-каталог в одном проекте.
 
 ### ✅ Когда брать Hybrid
 - Сложный сайт со смешанными требованиями: маркетинговые страницы должны быть быстрыми и SEO-friendly, а личный кабинет — SPA.
-- Нужны ISR/SWR (периодическая фоновая ревалидация кэша).
-- **Рекомендуемый путь для большинства реальных проектов на Nuxt 3+.**
+- Нужен кеш страниц с обновлением в фоне (`swr`).
+- **Рекомендуемый путь для большинства реальных проектов на Nuxt.**
 
 ### ❌ Когда Hybrid избыточен
 - Весь сайт статичный — берите SSG (`nuxt-starter-ssg`).
 - Весь сайт за логином без SEO — берите SPA (`nuxt-starter-spa`).
 - Если всё рендерится на сервере одинаково — достаточно SSR (`nuxt-starter-ssr`).
 
-> **Инфраструктурно Hybrid = SSR.** Этот стартер по Docker-обвязке идентичен `nuxt-starter-ssr`; различие — только `routeRules` в `nuxt.config.ts`.
-
 ---
 
 ## Главный нюанс: routeRules
 
-Именно `routeRules` делают проект гибридным:
+Способ создания страницы для каждого адреса задаёт `routeRules` в `nuxt.config.ts`. Таблица правил, ограничения `swr` и `prerender` и общий кеш в Redis описаны в [README.md](README.md), раздел «Подробная настройка Hybrid».
 
-```typescript
-// nuxt.config.ts
-export default defineNuxtConfig({
-  routeRules: {
-    '/':            { prerender: true },   // SSG на этапе сборки
-    '/blog/**':     { isr: 3600 },         // ISR: кэш на час
-    '/products/**': { swr: 600 },          // stale-while-revalidate
-    '/admin/**':    { ssr: false },        // SPA (рендер в браузере)
-    '/api/**':      { cors: true },        // серверный API с CORS
-    // остальное — SSR (по умолчанию)
-  },
-})
-```
-
-| Правило | Поведение | Где обслуживается |
-|---|---|---|
-| `prerender: true` | SSG для маршрута | сборка → отдаётся как статика |
-| `ssr: false` | SPA для маршрута | браузер |
-| `ssr: true` (дефолт) | SSR при запросе | Node/Nitro |
-| `isr: <sec>` | Incremental Static Regeneration | Node/Nitro + кэш |
-| `swr: <sec>` | Stale-While-Revalidate | Node/Nitro + кэш |
-| `cache: { maxAge }` | Серверный кэш | Node/Nitro |
-
-**Вывод:** Node-рантайм в проде нужен **всегда** — даже при множестве prerendered-маршрутов ISR/SWR/SSR и серверные API обслуживает Nitro.
+Node в production нужен всегда, даже если почти все страницы созданы при сборке: остальные создаёт он.
 
 ---
 
@@ -75,7 +50,7 @@ export default defineNuxtConfig({
 ```text
 Browser → Nginx (:80, reverse-proxy) → Node/Nitro (:3000)
                                          ├─ prerendered HTML (SSG-маршруты)
-                                         ├─ ISR/SWR-кэш
+                                         ├─ SWR-кэш
                                          └─ SSR при запросе
 ```
 
@@ -95,10 +70,13 @@ Browser → Nginx (:80, reverse-proxy) → Node/Nitro (:3000)
 │           └── nuxt.conf         # proxy_pass на nuxt-node-hybrid:3000, gzip, security headers
 ├── docker-compose.yml            # Разработка (Nuxt HMR)
 ├── docker-compose.prod.yml       # Прод (Node + Nginx, без проброса портов)
-├── docker-compose.prod.local.yml # Прод: локальный запуск (с публикацией порта Nginx)
+├── docker-compose.prod.local.yml # Добавка к prod: открытый порт на своей машине
+├── nuxt.config.ts                # Режим и настройки Nuxt
+├── app/                          # Страницы
+├── server/routes/health.get.ts   # /health: сервер запущен
 ├── .dockerignore
 ├── .env.docker                   # Шаблон Docker-переменных для .env
-├── .env.production.example       # Пример production-переменных (прокидываются в Node через env_file)
+├── .env.production.example       # Пример production-переменных
 ├── Makefile
 └── README.md / SETUP.md
 ```
@@ -116,17 +94,32 @@ Browser → Nginx (:80, reverse-proxy) → Node/Nitro (:3000)
 ### Шаг 1. Создание Nuxt-проекта
 
 ```bash
-npx nuxi@latest init my-nuxt-app
+npm create nuxt@latest my-nuxt-app -- --template minimal --packageManager npm --no-gitInit --no-modules
 cd my-nuxt-app
 ```
 
+> Если Node.js на хосте нет, создайте проект через временный контейнер, из пустой папки `my-nuxt-app`:
+> ```bash
+> docker run --rm -it -v "$(pwd)":/app -w /app node:24.24.0-alpine \
+>   npm create nuxt@latest . -- --template minimal --packageManager npm --no-gitInit --no-modules --force
+> ```
+
 ### Шаг 2. Копирование файлов boilerplate
 
-Скопируйте папку `docker/`, compose-файлы, `Makefile`, `.dockerignore`, `.env.docker`, `.env.production.example` в корень проекта.
+Выполните в папке проекта:
 
-### Шаг 3. Настройка routeRules
+```bash
+rsync -a --exclude .git --exclude .idea --exclude .DS_Store --exclude /README.md --exclude /SETUP.md \
+  ~/WorkSpace/nuxt/nuxt-starter-hybrid/ ./
+```
 
-Добавьте `routeRules` в `nuxt.config.ts` (см. раздел выше) — это и есть суть Hybrid.
+Команда добавит новые файлы и заменит три файла, созданных Nuxt: `nuxt.config.ts`, `app/app.vue` и `.gitignore`. Если в проекте уже есть свой код, папку `app/` не копируйте, а настройки из `nuxt.config.ts` перенесите вручную.
+
+### Шаг 3. Режим Hybrid
+
+Он уже включён в `nuxt.config.ts`. Подробная настройка — в [README.md](README.md), раздел «Подробная настройка Hybrid».
+
+Там же включён опрос файлов (`usePolling`): без него Docker на Mac и Windows не всегда замечает правки.
 
 ### Шаг 4. Настройка .env
 
@@ -136,24 +129,17 @@ cp .env.docker .env
 
 ```dotenv
 NUXT_PORT=3000
-NGINX_PORT=8060
 NUXT_PUBLIC_APP_TITLE="Nuxt Starter Hybrid"
 # NUXT_PUBLIC_API_BASE=http://localhost:8000/api
 ```
 
-### Шаг 5. (Рекомендуется) HMR в Docker
-
-```typescript
-export default defineNuxtConfig({
-  vite: { server: { watch: { usePolling: true } } },
-})
-```
-
-### Шаг 6. Запуск
+### Шаг 5. Запуск
 
 ```bash
 make setup
 ```
+
+Эта команда соберёт образ, запустит контейнер, установит зависимости и дождётся, пока сайт ответит.
 
 **Готово!**
 - **Nuxt dev-server (HMR):** http://localhost:3000
@@ -181,7 +167,7 @@ make logs-prod
 Особенности prod-режима:
 - Multi-stage сборка: `npm run build` → `.output/` (включая prerendered SSG-маршруты).
 - Node-контейнер запускает Nitro-сервер; Nginx проксирует на него.
-- `.env.production` прокидывается в Node через `env_file` — runtime-config доступен на сервере.
+- Значения из `.env.production` передаёт в Node `docker-compose.prod.yml`.
 
 ---
 
@@ -241,13 +227,18 @@ make up-prod
 make logs-prod
 ```
 
-Для реального деплоя используется `docker-compose.prod.yml` (без проброса портов — порт публикует внешний reverse proxy / ingress).
+Для сервера используется только `docker-compose.prod.yml`: порты наружу он не открывает.
+
+**Dokploy:**
+1. Создайте сервис типа **Compose** и укажите файл `docker-compose.prod.yml`.
+2. Перенесите значения из `.env.production` в **Environment**. `NGINX_PORT` не нужен.
+3. В **Domains** выберите сервис `nuxt-nginx-hybrid` и порт `80`. HTTPS берёт на себя Traefik.
 
 Что важно перед деплоем:
-- Проверить `routeRules` — какие маршруты prerendered, какие ISR/SWR/SSR.
+- Проверить `routeRules` — какие страницы создаются при сборке, какие хранятся в кеше.
 - Заполнить `.env.production` (публичные `NUXT_PUBLIC_*` и приватные серверные переменные).
 - Настроить мониторинг и автоперезапуск Node-контейнера.
-- Учесть, что ISR/SWR-кэш живёт в Nitro — при нескольких репликах рассмотрите общий кэш-стор (например, Redis через Nitro storage).
+- Если копий сайта несколько, настроить общий кеш в Redis (README.md).
 
 ---
 
@@ -280,37 +271,24 @@ make logs-prod
                │ :3000 (внутр. сеть)
         ┌──────▼───────────┐
         │  Node 24 + Nitro │  ← node .output/server/index.mjs
-        │  (SSG+ISR+SWR+SSR)│
+        │ (SSG + SWR + SSR)│
         └──────────────────┘
 ```
 
 ### Ключевая идея
 
-В development — HMR через Nuxt dev-server. В production проект собирается в Nitro-сервер (`.output/`), который одновременно отдаёт prerendered-маршруты, обслуживает ISR/SWR-кэш и рендерит SSR-страницы. Nginx стоит перед ним как reverse-proxy.
+В development — HMR через Nuxt dev-server. В production проект собирается в Nitro-сервер (`.output/`), который одновременно отдаёт prerendered-маршруты, хранит SWR-кэш и рендерит SSR-страницы. Nginx стоит перед ним как reverse-proxy.
 
 ---
 
 ## Переменные окружения Nuxt (runtime!)
 
-Hybrid держит Node в проде, поэтому переменные читаются **на сервере в рантайме** (как при SSR), а не «запекаются» в бандл (кроме клиентских значений, которые попадают в prerendered/SPA-маршруты).
+На сервере читаются **при запуске**. Но в страницы с `prerender` публичные переменные вписываются **при сборке**, и перезапуск их не изменит. Поэтому после правки `NUXT_PUBLIC_*` выполняйте `make up-prod`: он пересоберёт образ. Новую переменную добавьте в эти места:
 
-- Серверные значения можно менять **без пересборки** — обновите `.env.production` и перезапустите Node.
-- Приватные переменные (без `PUBLIC`) — только на сервере.
-- Публичные (`NUXT_PUBLIC_*`) — и на сервере, и на клиенте.
-
-```typescript
-export default defineNuxtConfig({
-  runtimeConfig: {
-    apiSecret: '',        // ← NUXT_API_SECRET (только сервер)
-    public: {
-      appTitle: '',       // ← NUXT_PUBLIC_APP_TITLE
-      apiBase: '',        // ← NUXT_PUBLIC_API_BASE
-    },
-  },
-})
-```
-
-`.env.production` прокидывается в Node через `env_file` (см. `docker-compose.prod*.yml`).
+1. `runtimeConfig` в `nuxt.config.ts`: в `public`, если она нужна браузеру, иначе уровнем выше;
+2. `.env.docker` и `.env.production.example` (и в свои `.env`, `.env.production`);
+3. `environment` в `docker-compose.prod.yml`;
+4. только для `NUXT_PUBLIC_*`: `args` в `docker-compose.prod.yml` и `ARG` в `docker/node.Dockerfile`.
 
 ---
 
@@ -331,17 +309,19 @@ export default defineNuxtConfig({
 - `CHOKIDAR_USEPOLLING=true` (в `docker-compose.yml`) и проброс `3000:3000`
 
 ### Prod: 502 Bad Gateway от Nginx
-- Node-контейнер ещё не поднялся/упал — проверьте `make logs-node-prod`
+- Node-контейнер упал — проверьте `make logs-node-prod`. После его перезапуска Nginx сам находит новый адрес, это занимает до 10 секунд
 - Убедитесь, что `npm run build` отработал и существует `.output/server/index.mjs`
 - Проверьте, что upstream в `nuxt.conf` указывает на `nuxt-node-hybrid:3000`
 
 ### Маршрут ведёт себя не так, как ожидалось
-- Проверьте `routeRules` в `nuxt.config.ts` — паттерны проверяются сверху вниз, важна специфичность
+- Проверьте `routeRules` в `nuxt.config.ts` — правила складываются, а при споре побеждает более точное
 - После изменения `routeRules` пересоберите: `make rebuild-prod && make up-prod`
 
-### ISR/SWR-кэш «застрял»
-- Это ожидаемо: ISR держит кэш заданный срок. Уменьшите интервал или пересоберите образ
-- При нескольких репликах кэш не общий — настройте общий storage в Nitro
+### Страница с `swr` не обновляется
+- Так и должно быть: она хранится заданный срок, потом один раз отдаётся старая, и в фоне создаётся новая. Уменьшите срок или перезапустите Node: кеш лежит в памяти
+
+### Правило `isr` не кеширует
+- На своём сервере оно не действует, пишите `swr`
 
 ### Новый пакет не виден в контейнере
 - Устанавливайте через контейнер: `make npm-add PACKAGE=<pkg>`

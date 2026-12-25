@@ -1,87 +1,150 @@
-# Nuxt Boilerplate — Hybrid Rendering (Nuxt 3 + Node.js dev-server + Node/Nitro production за Nginx)
+# Nuxt Boilerplate — Hybrid (Nuxt 4 + Node/Nitro за Nginx)
 
-Этот репозиторий — **boilerplate** для развёртывания Nuxt 3 в режиме **Hybrid Rendering** (per-route рендеринг через `routeRules`) в Docker. Проект рассчитан на скаффолдер `npx nuxi@latest init`. Сделан по образу и подобию `vue-starter-vite`: та же структура `docker/`, те же имена compose-файлов и единый «язык команд» через `Makefile`.
+**Boilerplate** для проектов на Nuxt 4 в режиме **Hybrid Rendering (`routeRules`)** в Docker.
 
-> **Что такое Hybrid?** Киллер-фича Nuxt 3+: режим рендеринга задаётся **для каждого маршрута отдельно** через `routeRules`. Главная — SSG, блог — ISR, админка — SPA, API — с CORS. Это **рекомендуемый путь для большинства реальных проектов**. В проде нужен **живой Node-рантайм** (часть маршрутов обслуживается сервером).
+> **Что такое Hybrid?** Коротко: у **каждого адреса свой способ**: главная создаётся при сборке, блог хранится в кеше, админку рисует браузер. Способы задаёт `routeRules`. В production нужен Node.
 
-## 👨‍👩‍👧‍👦 Семейство Nuxt-стартеров
+## 🎯 Для каких проектов
 
-| Стартер | Режим | Что в проде | Когда брать |
-|---|---|---|---|
-| **`nuxt-starter-hybrid` (этот)** | Hybrid (`routeRules`) | **Node-контейнер (+ Nginx proxy)** | Сложные сайты: часть SSG, часть SSR/ISR/SPA |
-| `nuxt-starter-ssr` | SSR (по умолчанию) | Node-контейнер (+ Nginx proxy) | Динамика + SEO (e-commerce, новости) |
-| `nuxt-starter-ssg` | SSG (`nuxt generate`) | Nginx + статика | Блоги, документация, лендинги |
-| `nuxt-starter-spa` | SPA (`ssr: false`) | Nginx + статика | Приложения «за логином» без SEO |
+| Что делаете | Почему | Что брать |
+|---|---|---|
+| Лендинг, портфолио, документация, блог компании | Содержимое одинаково для всех и меняется редко | `nuxt-starter-ssg` |
+| Админка, CRM, дашборд, личный кабинет, внутренний инструмент | Всё за логином, поисковики не нужны | `nuxt-starter-spa` |
+| Интернет-магазин, новости, объявления, соцсеть, поиск билетов | Данные меняются часто или у каждого свои, а поисковики нужны | `nuxt-starter-ssr` |
+| **Магазин с блогом и админкой, сервис с лендингом и кабинетом, медиа** | В одном проекте есть страницы разных видов | **`nuxt-starter-hybrid` (этот)** |
+| Виджет, учебный проект на чистом Vue | Возможности Nuxt не нужны | `vue-starter-vite` |
+| Сайт вместе с бэкендом на NestJS | Нужны база, очередь, вход | `nestjs-starter-*-nuxt` |
 
-**Инфраструктурно Hybrid и SSR — один мир (Node-контейнер).** Отличие: SSR рендерит на сервере **каждый** маршрут, а Hybrid позволяет смешивать режимы per-route. Поэтому Docker-инфраструктура этого стартера идентична `nuxt-starter-ssr` — разница только в `nuxt.config.ts` (`routeRules`).
+Не уверены — берите `nuxt-starter-hybrid`: без правил он работает как SSR, а нужный режим включается одной строкой для любого адреса.
 
-## ⚙️ Ключевой нюанс — `routeRules` (`nuxt.config.ts`)
+| | SPA | SSG | SSR | **Hybrid** |
+|---|---|---|---|---|
+| Кто создаёт страницу | браузер | сборка | сервер, на каждый запрос | зависит от адреса |
+| Поисковики и превью в соцсетях | плохо | отлично | отлично | отлично, кроме `ssr: false` |
+| Свои данные у каждого посетителя | да | только в браузере | да | да, без кеша |
+| Как обновить содержимое | само, через API | пересобрать сайт | само | само, по сроку кеша |
+| Папка `server/` в production | не работает | не работает | работает | работает |
+| Что в production | Nginx | Nginx | Node и Nginx | Node и Nginx |
 
-Именно `routeRules` превращают этот стартер в Hybrid:
+## 🚀 Основные возможности
 
-```typescript
-// nuxt.config.ts
-export default defineNuxtConfig({
-  routeRules: {
-    '/':            { prerender: true },   // главная — SSG (на этапе сборки)
-    '/blog/**':     { isr: 3600 },         // блог — ISR, ревалидация раз в час
-    '/products/**': { swr: 600 },          // продукты — stale-while-revalidate
-    '/admin/**':    { ssr: false },        // админка — SPA (рендер в браузере)
-    '/api/**':      { cors: true },        // API — с CORS
-    // всё остальное — SSR (поведение по умолчанию)
-  },
-})
-```
-
-| Правило | Что делает |
-|---|---|
-| `prerender: true` | Генерируется при сборке (SSG для конкретного маршрута) |
-| `ssr: false` | Рендерится в браузере (SPA для маршрута) |
-| `ssr: true` | Рендер на сервере при запросе (SSR — дефолт) |
-| `isr: 3600` | Incremental Static Regeneration: кэш на 3600 сек |
-| `swr: 600` | Stale-While-Revalidate: отдаём кэш, в фоне обновляем |
-| `cache: { maxAge: 60 }` | Серверный кэш на 60 сек |
-
-> Даже если многие маршруты `prerender: true`, Node в проде **всё равно нужен** — ISR/SWR/SSR-маршруты и серверные API обслуживаются Nitro в рантайме.
-
-## 🤔 Архитектура прода (Node + Nginx)
-
-```text
-Browser → Nginx (reverse-proxy, :80) → Node/Nitro (:3000)
-                                         ├─ prerendered HTML (SSG-маршруты)
-                                         ├─ ISR/SWR-кэш
-                                         └─ SSR при запросе
-```
-
-*   **Node-контейнер** (`nuxt-node-hybrid`) запускает `node .output/server/index.mjs`.
-*   **Nginx** (`nuxt-nginx-hybrid`) проксирует запросы на Node, берёт на себя TLS, gzip, security-заголовки.
-
-## 📂 Структура проекта
-
-*   `docker/node.Dockerfile` — multi-stage: `development` (HMR) + `frontend-build` (`npm run build`) + `production` (Nitro-сервер).
-*   `docker/nginx.Dockerfile` — reverse-proxy образ.
-*   `docker/nginx/conf.d/nuxt.conf` — конфиг reverse-proxy (`proxy_pass` на `nuxt-node-hybrid:3000`).
-*   `docker-compose.yml` / `docker-compose.prod.yml` / `docker-compose.prod.local.yml` — dev и прод.
-*   `Makefile` — пульт управления.
+*   **Nuxt 4** и **Node.js 24 (Alpine)**. Правки кода появляются в браузере сразу (HMR).
+*   **Nginx 1.31 (Alpine)** в production: стоит перед Node, сжимает ответы и добавляет заголовки безопасности.
+*   **Development** и **Production** разделены: отдельные compose-файлы и образы.
+*   **Режим уже настроен** в `nuxt.config.ts`, примеры страниц показывают его работу.
+*   **Makefile** для всех операций.
 
 ## 🛠 Быстрый старт (Development)
 
-1.  Создайте Nuxt-проект:
+1.  Создайте проект:
     ```bash
-    npx nuxi@latest init my-nuxt-app
+    npm create nuxt@latest my-nuxt-app -- --template minimal --packageManager npm --no-gitInit --no-modules
     cd my-nuxt-app
     ```
-2.  Скопируйте в корень содержимое boilerplate (`docker/`, compose-файлы, `Makefile`, `.dockerignore`, `.env.docker`, `.env.production.example`).
-3.  Добавьте `routeRules` в `nuxt.config.ts` (см. выше).
-4.  Создайте `.env`: `cp .env.docker .env`
-5.  Запустите: `make setup`
+2.  Скопируйте в него файлы boilerplate — шаг 2 в [SETUP.md](SETUP.md).
+3.  Запустите:
+    ```bash
+    cp .env.docker .env
+    make setup
+    ```
+
+## ⚙️ Подробная настройка Hybrid
+
+Способ для каждого адреса задаёт `routeRules` в `nuxt.config.ts`:
+
+```ts
+export default defineNuxtConfig({
+  routeRules: {
+    '/': { prerender: true },
+    '/blog/**': { swr: 3600 },
+    '/admin/**': { ssr: false },
+    // остальные адреса — SSR
+  },
+});
+```
+
+`/blog/**` — это и сам `/blog`, и всё, что внутри него. Если адресу подходят несколько правил, они складываются, а при споре побеждает более точное.
+
+### Что выбрать для страницы
+
+| Страница | Правило | Как работает |
+|---|---|---|
+| Главная, «О нас», условия | `prerender: true` | Создаётся один раз, при сборке |
+| Блог, каталог, новости | `swr: 3600` | Создаёт сервер и хранит час. Потом отдаёт старую и в фоне готовит новую |
+| Корзина, профиль, поиск | ничего | SSR: создаётся на каждый запрос |
+| Админка, личный кабинет | `ssr: false` | Рисует браузер, поисковики не видят |
+| Старый адрес | `redirect: '/new'` | Перенаправляет |
+
+Для `server/api/**` подходят `swr`, `cors: true` и `headers`.
+
+### `isr` на своём сервере не работает
+
+В примерах из интернета часто пишут `isr: 3600`. Этот кеш умеют только Vercel и Netlify. На своём сервере правило молча ничего не делает, и страница создаётся на каждый запрос. Пишите `swr`.
+
+### Правила для `swr`
+
+- **Только для страниц, одинаковых у всех.** Сервер создаёт такую страницу без cookie, поэтому `useCookie` в ней пуст, а вошедший пользователь выглядит гостем. Имя и корзину загружайте в браузере, внутри `<ClientOnly>`.
+- **Параметры в адресе важны:** `/blog?page=1` и `/blog?page=2` хранятся отдельно.
+- **Ошибки не хранятся:** ответ с кодом 400 и выше в кеш не попадает.
+- **Кеш лежит в памяти** и пропадает при перезапуске. Если копий сайта несколько, у каждой он свой. Общий кеш — в Redis: `npm install ioredis` и
+
+```ts
+export default defineNuxtConfig({
+  nitro: {
+    storage: {
+      cache: { driver: 'redis', url: 'redis://redis:6379' },
+    },
+  },
+});
+```
+
+### Правила для `prerender`
+
+- Адрес пишите полностью: для `/docs/**` Nuxt не знает, какие страницы создавать. Список адресов можно задать в `prerender.routes`.
+- Данные берутся при сборке, API в этот момент должно быть доступно. Если это не так, берите `swr`.
+- Проверяйте `error` после `useFetch` и вызывайте `createError`: иначе при сбое API сборка пройдёт, а страница останется без данных.
+
+### Правила для `ssr: false`
+
+Запросы делает браузер. Вход проверяйте в `app/middleware/`, а права — обязательно в API.
+
+### Как проверить
+
+Заготовка содержит по странице каждого вида: `/`, `/blog/first`, `/admin`. На них написано, когда страница создана. Выполните `make up-prod` и обновляйте их. В разработке `prerender` не действует: он работает только в собранном сайте.
+
+### Переменные
+
+На сервере читаются **при запуске**. Но в страницы с `prerender` публичные переменные вписываются **при сборке**, и перезапуск их не изменит. Поэтому после правки `NUXT_PUBLIC_*` выполняйте `make up-prod`: он пересоберёт образ. Новую переменную добавьте в эти места:
+
+1. `runtimeConfig` в `nuxt.config.ts`: в `public`, если она нужна браузеру, иначе уровнем выше;
+2. `.env.docker` и `.env.production.example` (и в свои `.env`, `.env.production`);
+3. `environment` в `docker-compose.prod.yml`;
+4. только для `NUXT_PUBLIC_*`: `args` в `docker-compose.prod.yml` и `ARG` в `docker/node.Dockerfile`.
+
+## 📂 Структура проекта
+
+*   `nuxt.config.ts` — режим и настройки Nuxt.
+*   `app/app.vue`, `app/pages/`, `server/routes/health.get.ts` — страницы и проверка состояния.
+*   `docker/node.Dockerfile` — разработка, сборка и production.
+*   `docker/nginx.Dockerfile` — Nginx перед Node.
+*   `docker/nginx/conf.d/nuxt.conf` — настройки Nginx.
+*   `docker-compose.yml` — разработка.
+*   `docker-compose.prod.yml` — production на сервере.
+*   `docker-compose.prod.local.yml` — добавка для запуска production на своей машине.
+*   `Makefile` — главный пульт управления проектом.
+
+Production устроен так:
+
+```text
+Browser → Nginx (:80) → Node/Nitro (:3000)
+```
 
 ## 💻 Основные команды (Makefile)
 
 *   `make up` — Запустить dev-режим (Nuxt HMR на порту `3000`).
 *   `make up-prod` — Запустить прод локально (Nginx `8060` → Node `3000`).
 *   `make npm-build` — Собрать приложение (`.output/`, включая prerendered-маршруты).
-*   `make logs-node-prod` — Логи Nitro-сервера (prod).
+*   `make logs-node-prod` — Логи сервера Nuxt (prod).
 *   `make logs-nginx-prod` — Логи reverse-proxy (prod).
 *   `make shell-node` / `make shell-node-prod` — Консоль Node-контейнера.
 *   `make info` — Информация о портах и сервисах.

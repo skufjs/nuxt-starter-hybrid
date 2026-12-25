@@ -1,5 +1,5 @@
 # ==============================================================================
-# Многоэтапный образ Node.js — Node 24 Alpine (Nuxt 3, режим Hybrid)
+# Многоэтапный образ Node.js — Node 24 Alpine (Nuxt 4, режим Hybrid)
 # ==============================================================================
 # Назначение:
 # - Development: dev-сервер Nuxt (Nitro) с Hot Module Replacement (HMR)
@@ -13,15 +13,15 @@
 #   production     — финальный образ с Nitro-сервером (node .output/server/index.mjs)
 #
 # ВАЖНО (отличие от SSG/SPA): при Hybrid в проде ВСЕГДА НУЖЕН живой Node-рантайм —
-# режим рендера задаётся per-route через routeRules (prerender/isr/swr/ssr),
-# и ISR/SWR/SSR-маршруты обслуживаются сервером. Nginx (если используется)
+# режим рендера задаётся per-route через routeRules (prerender/swr/spa/ssr),
+# и SWR/SSR-маршруты обслуживаются сервером. Nginx (если используется)
 # работает только как reverse-proxy перед этим Node-контейнером.
 # ==============================================================================
 
 # ==============================================================================
 # Базовый образ Node.js
 # ==============================================================================
-FROM node:24-alpine AS node-base
+FROM node:24.24.0-alpine AS node-base
 
 WORKDIR /app
 
@@ -50,12 +50,15 @@ RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
 # Копируем проект и собираем Nitro-сервер в /app/.output
 COPY . ./
+# Публичные настройки сайта: при сборке Nuxt вписывает их в готовые страницы
+ARG NUXT_PUBLIC_APP_TITLE
+ARG NUXT_PUBLIC_API_BASE
 RUN npm run build
 
 # ==============================================================================
 # Production образ: только собранный Nitro-сервер + Node-рантайм
 # ==============================================================================
-FROM node:24-alpine AS production
+FROM node:24.24.0-alpine AS production
 
 WORKDIR /app
 
