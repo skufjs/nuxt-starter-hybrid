@@ -183,9 +183,11 @@ make logs-prod
 | `make down-prod` | Остановить prod-контейнеры |
 | `make restart` | Перезапустить контейнеры |
 | `make build` | Собрать образы (dev) |
+| `make build-prod` | Собрать образы (prod) |
 | `make rebuild` | Пересобрать dev-образы без кэша |
 | `make rebuild-prod` | Пересобрать prod-образы без кэша |
-| `make status` | Статус контейнеров |
+| `make status` | Статус контейнеров (dev) |
+| `make status-prod` | Статус контейнеров (prod) |
 | `make clean` / `make clean-all` | Очистка dev |
 | `make dev-reset` | Сброс среды разработки |
 | `make clean-prod` / `make clean-all-prod` | Очистка prod |
@@ -210,9 +212,9 @@ make logs-prod
 |---------|----------|
 | `make setup` | Полная инициализация проекта |
 | `make npm CMD="run lint"` | Любая npm-команда |
-| `make npm-add PACKAGE=@pinia/nuxt` | `npm install <pkg>` |
-| `make npm-add-dev PACKAGE=eslint` | `npm install -D <pkg>` |
-| `make npm-dev` | Запустить Nuxt dev вручную |
+| `make npm-install` | `npm install` |
+| `make npm-require PACKAGE=@pinia/nuxt` | `npm install <pkg>` |
+| `make npm-require-dev PACKAGE=eslint` | `npm install -D <pkg>` |
 | `make npm-build` | Сборка приложения (`npm run build`) |
 | `make info` | Информация о проекте/портах |
 | `make validate` | Проверка HTTP-доступности |
@@ -324,5 +326,5 @@ make logs-prod
 - На своём сервере оно не действует, пишите `swr`
 
 ### Новый пакет не виден в контейнере
-- Устанавливайте через контейнер: `make npm-add PACKAGE=<pkg>`
+- Устанавливайте через контейнер: `make npm-require PACKAGE=<pkg>`
 - Не запускайте `npm install` на хосте под другой ОС — бинарники не запустятся в Alpine
